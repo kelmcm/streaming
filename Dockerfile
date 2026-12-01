@@ -14,10 +14,12 @@ COPY src/ ./src/
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable
 
 FROM python:3.13-slim-bookworm
-RUN useradd --create-home app
+RUN useradd --uid 1000 --create-home app
 WORKDIR /app
-COPY --from=builder --chown=app:app /app/.venv /app/.venv
-COPY --chown=app:app frontend/ ./frontend/
-COPY --chown=app:app db/ ./db/
+COPY --from=builder --chown=1000:1000 /app/.venv /app/.venv
+COPY --chown=1000:1000 frontend/ ./frontend/
+COPY --chown=1000:1000 db/ ./db/
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
-USER app
+USER 1000
+EXPOSE 8080
+CMD ["uvicorn", "transit.api.main:app", "--host", "0.0.0.0", "--port", "8080"]

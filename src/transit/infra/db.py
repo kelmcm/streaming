@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 _pool: ConnectionPool | None = None
 
 
-def open_pool(conninfo: str | None = None, *, min_size: int = 1, max_size: int = 10) -> ConnectionPool:
+def open_pool(conninfo: str | None = None, *, min_size: int = 1, max_size: int = 4) -> ConnectionPool:
     """Create the module-level pool if it doesn't exist yet, and return it."""
     global _pool
     if _pool is None:

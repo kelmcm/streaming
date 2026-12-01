@@ -53,11 +53,15 @@ class KafkaSettings:
 def get_postgres_settings() -> PostgresSettings:
     load_dotenv()
     return PostgresSettings(
-        host=os.environ.get("POSTGRES_HOST", "localhost"),
-        port=int(os.environ.get("POSTGRES_PORT", "5432")),
-        dbname=_require("POSTGRES_DB"),
-        user=_require("POSTGRES_USER"),
-        password=_require("POSTGRES_PASSWORD"),
+        host=os.environ.get("POSTGRES_HOST") or os.environ.get("PGHOST") or "localhost",
+        port=int(os.environ.get("POSTGRES_PORT") or os.environ.get("PGPORT") or "5432"),
+        dbname=os.environ.get("POSTGRES_DB") or os.environ.get("PGDATABASE") or _require("POSTGRES_DB"),
+        user=os.environ.get("POSTGRES_USER") or os.environ.get("PGUSER") or _require("POSTGRES_USER"),
+        password=(
+            os.environ.get("POSTGRES_PASSWORD")
+            or os.environ.get("PGPASSWORD")
+            or _require("POSTGRES_PASSWORD")
+        ),
     )
 
 
