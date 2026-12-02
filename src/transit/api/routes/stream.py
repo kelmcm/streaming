@@ -23,7 +23,7 @@ predictor = VehiclePredictor()
 @router.get("/vehicle_positions", response_class=EventSourceResponse)
 async def stream_vehicle_positions():
     consumer = make_consumer(
-        group_id=f"gtfs-vehicle-positions-{uuid.uuid4()}",
+        group_id=f"{topics.VEHICLE_POSITIONS}-{uuid.uuid4()}",
         topics=[topics.VEHICLE_POSITIONS],
         extra_config={
             "auto.offset.reset": "latest",
