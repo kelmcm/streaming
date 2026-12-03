@@ -13,6 +13,12 @@ The static data model looks like:
 
 This codebase uses best practices from https://www.transit-data.com/.
 
+## Backlog
+- Flink job to enrich streaming data with static postgres data
+- Automatic batch loading of static GTFS data to postgres
+- Updated front end
+- Add more transit agencies
+
 ---
 
 ## 1. Local Development & Testing
