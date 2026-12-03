@@ -68,6 +68,47 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  flink-jobmanager:
+    build: ./flink
+    container_name: gtfs-flink-jobmanager
+    ports:
+      - "8081:8081"
+    env_file: .env
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      POSTGRES_HOST: postgres
+      STATIC_REFRESH_MINUTES: "15"
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        jobmanager.memory.process.size: 640m
+    command:
+      - standalone-job
+      - --job-classname
+      - com.transit.flink.VehiclePositionEnrichmentJob
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  flink-taskmanager:
+    build: ./flink
+    container_name: gtfs-flink-taskmanager
+    env_file: .env
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      POSTGRES_HOST: postgres
+      STATIC_REFRESH_MINUTES: "15"
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 2
+        taskmanager.memory.process.size: 1024m
+    command: ["taskmanager"]
+    depends_on:
+      - flink-jobmanager
+    restart: unless-stopped
+
   api:
     build: .
     container_name: gtfs-api

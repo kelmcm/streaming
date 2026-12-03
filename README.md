@@ -1,11 +1,13 @@
 # Streaming Transit Data
 
-A streaming data pipeline for transit data (Kafka, PostGIS, FastAPI/SSE, MapLibre).
+A streaming data pipeline for transit data (Kafka, Apache Flink, PostGIS, FastAPI/SSE, MapLibre).
 
-This repository holds an installable Python package (`transit`) with three runtime components:
-- **Realtime Poller (`transit-poller`)** — Polls GTFS-Realtime feeds (e.g. STM vehicle positions) with timestamp deduplication and exponential backoff, and publishes JSON records to Kafka (`transit.vehicle-positions`).
-- **Static Loader (`transit-ingest-static`)** — Bulk-loads static GTFS feeds into PostGIS and builds connected route geometry shapes (`shape_geoms`).
-- **Web API & UI (`transit.api.main:app`)** — Serves static route/stop GeoJSON from PostGIS, enriches real-time vehicle positions from Kafka with predicted street-snapped trajectories over Server-Sent Events (SSE), and hosts the MapLibre web UI.
+This repository holds two co-located runtimes:
+- **Python (`src/transit/`)** — an installable package (`transit`) with three components:
+  - **Realtime Poller (`transit-poller`)** — Polls GTFS-Realtime feeds (e.g. STM vehicle positions) with timestamp deduplication and exponential backoff, and publishes JSON records to Kafka (`transit.vehicle-positions`).
+  - **Static Loader (`transit-ingest-static`)** — Bulk-loads static GTFS feeds into PostGIS and builds connected route geometry shapes (`shape_geoms`).
+  - **Web API & UI (`transit.api.main:app`)** — Serves cached static route/stop GeoJSON from PostGIS, streams enriched vehicle positions from Kafka (`transit.vehicle-positions-enriched`) over Server-Sent Events (SSE), and hosts the MapLibre web UI.
+- **Java / Apache Flink (`flink/`)** — a stateful Flink 1.20 DataStream job (`VehiclePositionEnrichmentJob`) that consumes `transit.vehicle-positions`, joins against in-memory JTS route shapes loaded periodically from PostGIS, tracks per-vehicle EMA speed in Flink keyed state, and publishes predicted street-snapped trajectories to `transit.vehicle-positions-enriched`.
 
 The static data model looks like:
 
@@ -13,25 +15,19 @@ The static data model looks like:
 
 This codebase uses best practices from https://www.transit-data.com/.
 
-## Backlog
-- Flink job to enrich streaming data with static postgres data
-- Automatic batch loading of static GTFS data to postgres
-- Updated front end
-- Add more transit agencies
-
 ---
 
 ## 1. Local Development & Testing
 
 ### Prerequisites
-- Docker & Docker Compose (or Python 3.13 + `uv` for local runs)
+- Docker & Docker Compose (or Python 3.13 + `uv` for local Python runs)
 - Copy `.env.example` to `.env` and fill in `STM_API_KEY`:
   ```sh
   cp .env.example .env
   ```
 
 ### Run with Docker Compose
-Start local Kafka, Kafka UI, PostGIS, the GTFS-Realtime poller, and the Web API (with hot reload via `compose.override.yaml`):
+Start local Kafka, Kafka UI, PostGIS, Apache Flink (JobManager + TaskManager), the GTFS-Realtime poller, and the Web API (with hot reload via `compose.override.yaml`):
 ```sh
 docker compose up --build
 ```
@@ -44,13 +40,14 @@ docker compose run --rm ingest --path data/GTFS_STM --agency-id STM
 Open in browser:
 - **Map UI & API:** `http://localhost:8000` (health check: `/health`, SSE stream: `/api/stream/vehicle_positions`)
 - **Kafka UI:** `http://localhost:8080`
+- **Flink Web UI:** `http://localhost:8081`
 
 Stop all containers:
 ```sh
 docker compose down
 ```
 
-### Run Locally with `uv`
+### Run Python Components Locally with `uv`
 If Kafka and Postgres are already running locally:
 ```sh
 uv sync
@@ -60,31 +57,42 @@ uv run uvicorn transit.api.main:app --reload --port 8000
 ```
 
 ### Tests & Linting
-Run unit tests and linting before pushing:
+Run Python tests & linter:
 ```sh
 uv run pytest
 uv run ruff check
+```
+
+Run Java Flink unit tests (also executed automatically during `docker build ./flink`):
+```sh
+docker build ./flink
+# Or with Maven + Java 17 installed locally:
+# mvn -f flink/pom.xml test
 ```
 
 ---
 
 ## 2. Container & Kubernetes Deployment
 
-A single `linux/amd64` container image (running as non-root UID `1000`, exposing port `8080`) runs both workloads:
-- **Poller (`transit-poller --agency STM`):** requires `KAFKA_BOOTSTRAP_SERVERS` and `STM_API_KEY` (from a Secret). Pre-create the Kafka topic `transit.vehicle-positions` if your broker disables topic auto-creation.
-- **API & UI (`uvicorn transit.api.main:app --host 0.0.0.0 --port 8080`):** requires `KAFKA_BOOTSTRAP_SERVERS` and PostGIS credentials (`POSTGRES_HOST`/`PGHOST`, `POSTGRES_PORT`/`PGPORT`, `POSTGRES_DB`/`PGDATABASE`, `POSTGRES_USER`/`PGUSER`, `POSTGRES_PASSWORD`/`PGPASSWORD`). Exposes `GET /health` for readiness/liveness probes.
+Two `linux/amd64` container images are built and published from this repository:
+- **Python image (`Dockerfile`, UID `1000`, port `8080`):**
+  - **Poller (`transit-poller --agency STM`):** requires `KAFKA_BOOTSTRAP_SERVERS` and `STM_API_KEY` (from a Secret).
+  - **API & UI (`uvicorn transit.api.main:app --host 0.0.0.0 --port 8080`):** requires `KAFKA_BOOTSTRAP_SERVERS` and PostGIS credentials (`POSTGRES_HOST`/`PGHOST`, `POSTGRES_PORT`/`PGPORT`, `POSTGRES_DB`/`PGDATABASE`, `POSTGRES_USER`/`PGUSER`, `POSTGRES_PASSWORD`/`PGPASSWORD`). Exposes `GET /health`.
+- **Flink image (`flink/Dockerfile`, UID `9999`, Web UI port `8081`):**
+  - **JobManager (`standalone-job --job-classname com.transit.flink.VehiclePositionEnrichmentJob`)** and **TaskManager (`taskmanager`)**: require `KAFKA_BOOTSTRAP_SERVERS`, PostGIS credentials, and `FLINK_PROPERTIES`. Exposes `GET /overview` on port `8081`.
+- If your Kafka cluster disables topic auto-creation, pre-create both `transit.vehicle-positions` and `transit.vehicle-positions-enriched` before deploying.
 
-### Step 1: Build & Publish a New Image
+### Step 1: Build & Publish New Images
 Push tested changes to `main` (or a `v*` tag):
 ```sh
 git push origin main
 ```
-GitHub Actions (`.github/workflows/docker.yml`) automatically builds a `linux/amd64` image and publishes it to GitHub Container Registry (`https://github.com/kelmcm/streaming/pkgs/container/streaming`) under:
-- `ghcr.io/kelmcm/streaming:sha-<shortsha>` *(recommended immutable tag for Kubernetes manifests)*
-- `ghcr.io/kelmcm/streaming:main`
+GitHub Actions builds and publishes `linux/amd64` images to GitHub Container Registry:
+- `.github/workflows/docker.yml` → `ghcr.io/kelmcm/streaming:sha-<shortsha>` and `:main`
+- `.github/workflows/docker-flink.yml` (runs when `flink/**` changes) → `ghcr.io/kelmcm/streaming-flink:sha-<shortsha>` and `:main`
 
 ### Step 2: Deploy the New Tag
-Update the image tag to `ghcr.io/kelmcm/streaming:sha-<shortsha>` in your Kubernetes / GitOps manifest for both the `poller` and `api` containers and roll out the change.
+Update the `sha-<shortsha>` image tags in your Kubernetes / GitOps manifest for `poller`, `api`, `flink-jobmanager`, and `flink-taskmanager` and roll out the change.
 
 ### Step 3: Load Static GTFS into an In-Cluster PostGIS Database
 If Postgres is only reachable from inside the cluster, run a temporary TCP proxy pod in your app namespace and stream the static GTFS feed from your laptop:
