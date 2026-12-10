@@ -448,7 +448,7 @@ function animateVehicles(now) {
 }
 requestAnimationFrame(animateVehicles);
 
-const vehiclePositionsSource = new EventSource(`${API_BASE}/stream/vehicle_positions`);
+const vehiclePositionsSource = new EventSource(`${API_BASE}/stream/vehicle-positions`);
 
 vehiclePositionsSource.onmessage = (event) => {
   const now = performance.now();

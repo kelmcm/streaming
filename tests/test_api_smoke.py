@@ -18,7 +18,7 @@ def test_api_routes_and_frontend_served(monkeypatch):
     assert "/health" in paths
     assert "/api/static/routes" in paths
     assert "/api/static/stops" in paths
-    assert "/api/stream/vehicle_positions" in paths
+    assert "/api/stream/vehicle-positions" in paths
 
     with TestClient(app) as client:
         health = client.get("/health")

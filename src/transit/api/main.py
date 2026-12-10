@@ -34,7 +34,7 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(static.router)  # /api/static/routes, /api/static/stops
-    app.include_router(stream.router)  # /api/stream/vehicle_positions
+    app.include_router(stream.router)  # /api/stream/vehicle-positions
 
     resolved_frontend = (
         frontend_dir if frontend_dir is not None else Path(os.getenv("FRONTEND_DIR", "frontend"))

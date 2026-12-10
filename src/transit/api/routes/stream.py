@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/stream", tags=["stream"])
 
 
-@router.get("/vehicle_positions", response_class=EventSourceResponse)
+@router.get("/vehicle-positions", response_class=EventSourceResponse)
 async def stream_vehicle_positions():
     consumer = make_consumer(
         group_id=f"{topics.VEHICLE_POSITIONS_ENRICHED}-{uuid.uuid4()}",
