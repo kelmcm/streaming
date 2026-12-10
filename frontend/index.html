@@ -2,24 +2,61 @@
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Live STM Vehicle Positions</title>
+  <title>City Heartbeat</title>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <link href="styles.css" rel="stylesheet" />
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <style>
-    body {
-      margin: 0;
-      font-family: sans-serif;
-      display: flex;
-      height: 100vh;
-    }
-    #map {
-      flex: 1;
-      height: 100vh;
-    }
-  </style>
 </head>
 <body>
   <div id="map"></div>
+
+  <header id="title-box">
+    <h1>City Heartbeat - Montréal</h1>
+    <p>A simple map to remind you that your city is alive with community and you are never alone.</p>
+    <button id="about-btn" type="button" aria-haspopup="dialog" aria-controls="about-modal">
+      About this map
+    </button>
+  </header>
+
+  <footer id="attribution-box">
+    Data from <a href="https://www.stm.info/en/about/developers" target="_blank" rel="noopener noreferrer">STM</a>
+    (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>).
+    Unofficial project, not affiliated with the STM.
+  </footer>
+
+  <div id="about-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="about-modal-title" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="about-modal-title">About this map</h2>
+        <button id="about-close" type="button" aria-label="Close">&times;</button>
+      </div>
+      <p>
+        Every glowing point on this map is a live Montréal bus moving through the city right now,
+        projected smoothly along its street route in real time.
+      </p>
+      <ul>
+        <li>
+          <strong>Light &amp; size show how many people are aboard:</strong> small cool cyan and teal sparks are
+          quieter buses with plenty of seats, while larger warm amber, orange, and crimson orbs carry fuller
+          crowds riding across town together.
+        </li>
+        <li>
+          <strong>Density clouds</strong> gather where riders converge along busy corridors and transit hubs.
+        </li>
+        <li>
+          <strong>The city's heartbeat is real:</strong> each gentle swell across the clouds and faint transit
+          arteries is triggered whenever a fresh wave of live vehicle telemetry arrives.
+        </li>
+        <li>
+          <strong>Hover any point</strong> to see its route, direction, occupancy, and estimated speed.
+        </li>
+      </ul>
+      <p class="modal-footnote">
+        Built with live GTFS-Realtime feeds, Kafka, Apache Flink, PostGIS, and MapLibre.
+      </p>
+    </div>
+  </div>
+
   <script src="app.js"></script>
 </body>
 </html>

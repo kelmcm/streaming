@@ -73,6 +73,21 @@ public class VehiclePredictorFunction
     public void processElement(VehiclePosition record, Context ctx, Collector<EnrichedVehiclePosition> out) throws Exception {
         EnrichedVehiclePosition enriched = EnrichedVehiclePosition.from(record);
 
+        shapeCache.lookupRoute(record.agencyId, record.routeId).ifPresent(route -> {
+            enriched.routeShortName = route.shortName();
+            enriched.routeLongName = route.longName();
+            enriched.routeType = route.routeType();
+            enriched.routeColor = route.color();
+            enriched.routeDesc = route.desc();
+        });
+
+        Integer effectiveDirectionId = record.directionId != null
+                ? record.directionId
+                : shapeCache.lookupDirectionId(record.agencyId, record.tripId).orElse(null);
+        enriched.directionId = effectiveDirectionId;
+        shapeCache.lookupDirection(record.agencyId, record.routeId, effectiveDirectionId)
+                .ifPresent(dir -> enriched.direction = dir);
+
         if (record.tripId == null || record.longitude == null || record.latitude == null) {
             out.collect(enriched);
             return;

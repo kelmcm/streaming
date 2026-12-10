@@ -3,11 +3,15 @@ package com.transit.flink.process;
 import com.transit.flink.geo.ShapeGeometry;
 import com.transit.flink.geo.StaticShapeCache;
 import com.transit.flink.geo.StaticShapeCache.StaticSnapshot;
+import com.transit.flink.geo.StaticShapeCache.TripRef;
 import com.transit.flink.model.EnrichedVehiclePosition;
+import com.transit.flink.model.RouteInfo;
 import com.transit.flink.model.VehiclePosition;
+import com.transit.flink.serde.EnrichedVehicleSerializationSchema;
 import org.apache.flink.api.common.typeinfo.Types;
 import org.apache.flink.streaming.api.operators.KeyedProcessOperator;
 import org.apache.flink.streaming.util.KeyedOneInputStreamOperatorTestHarness;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,6 +19,7 @@ import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.LineString;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
@@ -37,9 +42,14 @@ class VehiclePredictorFunctionTest {
                 new Coordinate(-73.50, 45.50)
         });
         ShapeGeometry shape = new ShapeGeometry("shape-1", 1000.0, line);
+        RouteInfo route51 = new RouteInfo("51", "Édouard-Montpetit", 3, "#009EE0", "Day");
         StaticShapeCache cache = StaticShapeCache.fromSnapshot(new StaticSnapshot(
-                Map.of("STM:trip-1", "STM:shape-1", "STM:trip-2", "STM:shape-1"),
-                Map.of("STM:shape-1", shape)));
+                Map.of(
+                        "STM:trip-1", new TripRef("STM:shape-1", 0),
+                        "STM:trip-2", new TripRef("STM:shape-1", 1)),
+                Map.of("STM:shape-1", shape),
+                Map.of("STM:51", route51),
+                Map.of("STM:51:0", "East", "STM:51:1", "West")));
 
         VehiclePredictorFunction fn = new VehiclePredictorFunction(cache, 25.0);
         harness = new KeyedOneInputStreamOperatorTestHarness<>(
@@ -87,6 +97,15 @@ class VehiclePredictorFunctionTest {
         assertTrue(out.predictedPath.length >= 2);
         assertEquals(-73.59, out.predictedPath[0][0], 1e-6);
         assertTrue(out.predictedPath[out.predictedPath.length - 1][0] > -73.59);
+
+        // Route metadata and direction enriched from Postgres routes + trips + directions tables
+        assertEquals("51", out.routeShortName);
+        assertEquals("Édouard-Montpetit", out.routeLongName);
+        assertEquals(3, out.routeType);
+        assertEquals("#009EE0", out.routeColor);
+        assertEquals("Day", out.routeDesc);
+        assertEquals(0, out.directionId);
+        assertEquals("East", out.direction);
     }
 
     @Test
@@ -125,15 +144,42 @@ class VehiclePredictorFunctionTest {
         EnrichedVehiclePosition switched = harness.extractOutputValues().get(2);
         assertEquals(28.8, switched.estSpeedKmh); // 8.0 * 3.6
         assertNull(switched.predErrorM);
+        assertEquals(1, switched.directionId);
+        assertEquals("West", switched.direction);
     }
 
     @Test
-    void unmatchedTripPassesThroughWithoutEnrichment() throws Exception {
+    void unmatchedTripPassesThroughWithoutShapePredictionButStillEnrichesRoute() throws Exception {
         harness.processElement(ping("bus-3", "unknown-trip", -73.58, 45.50, 5.0, "IN_TRANSIT_TO", 1000L), 1000L);
 
         EnrichedVehiclePosition out = harness.extractOutputValues().get(0);
         assertEquals("bus-3", out.vehicleId);
         assertNull(out.estSpeedKmh);
         assertNull(out.predictedPath);
+        assertEquals("51", out.routeShortName);
+        assertEquals("Édouard-Montpetit", out.routeLongName);
+        assertEquals("#009EE0", out.routeColor);
+    }
+
+    @Test
+    void unknownRouteLeavesRouteFieldsNullAndSerializesJson() throws Exception {
+        VehiclePosition vp = ping("bus-4", "trip-1", -73.59, 45.50, 8.0, "IN_TRANSIT_TO", 1000L);
+        vp.routeId = "999";
+        harness.processElement(vp, 1000L);
+
+        EnrichedVehiclePosition out = harness.extractOutputValues().get(0);
+        assertNull(out.routeShortName);
+        assertNull(out.routeLongName);
+        assertNull(out.routeType);
+        assertNull(out.routeColor);
+        assertNull(out.routeDesc);
+
+        EnrichedVehicleSerializationSchema schema =
+                new EnrichedVehicleSerializationSchema("transit.vehicle-positions-enriched");
+        ProducerRecord<byte[], byte[]> rec = schema.serialize(out, null, 1000L);
+        String json = new String(rec.value(), StandardCharsets.UTF_8);
+        assertTrue(json.contains("\"route_short_name\":null"));
+        assertTrue(json.contains("\"route_long_name\":null"));
+        assertTrue(json.contains("\"route_color\":null"));
     }
 }

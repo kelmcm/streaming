@@ -21,6 +21,24 @@ public class EnrichedVehiclePosition extends VehiclePosition {
     @JsonProperty("predicted_path")
     public double[][] predictedPath;
 
+    @JsonProperty("route_short_name")
+    public String routeShortName;
+
+    @JsonProperty("route_long_name")
+    public String routeLongName;
+
+    @JsonProperty("route_type")
+    public Integer routeType;
+
+    @JsonProperty("route_color")
+    public String routeColor;
+
+    @JsonProperty("route_desc")
+    public String routeDesc;
+
+    @JsonProperty("direction")
+    public String direction;
+
     public EnrichedVehiclePosition() {}
 
     public static EnrichedVehiclePosition from(VehiclePosition raw) {
